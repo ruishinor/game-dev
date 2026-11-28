@@ -37,6 +37,7 @@ import { StatusVfx } from './vfx/status.js';
 import { Input } from './input.js';
 import { cycleHostileTarget } from './target-cycle.js';
 import { ThirdPersonCamera } from './camera.js';
+import { annexPlateUnobstructed } from './annex-label-visibility.js';
 import { Net, saveToken } from './net.js';
 import { createGameDiagnostics } from './connection-diagnostics.js';
 import { createRenderStallProbe } from './render-stall-probe.js';
@@ -45,6 +46,7 @@ import { UI, companionCommandKeys, SPINDLE_UTILITY_COMMANDS } from './ui.js';
 import {ActionBindings} from './hotkey-bindings.js';
 import { activeWeaponSlot, canSwitchWeapons, equippedWeapon, electricalRodActive } from '../../shared/weapons.js';
 import { nearestInteractable } from './interact-target.js';
+import { nearestPracticeTarget } from './outpost-training.js';
 import { npcAccess, npcProfile } from './npc-interaction.js';
 import { makePortraits } from './portraits.js';
 import {createCreationPreview} from './creation-preview.js';
@@ -207,6 +209,7 @@ const rich = () => !!cvfx && quality > 0;
 world.severancePocket?.timeOfDay.configure(parseTimeOfDay(location.search));
 world.severance?.attach({ vfx, quality: () => quality, reducedMotion: () => motionPreference.matches, intensity: () => vfx?.intensity ?? 1, calm: () => !!vfx?.calmFlashes });
 world.attachReachFx?.(vfx);
+world.attachLumenfenFx?.(vfx);
 attachArmourFxEnv({ quality: () => quality, reducedMotion: () => motionPreference.matches, intensity: () => vfx?.intensity ?? 1, vfx: () => (rich() ? vfx : null) });
 const recoveryVisuals=createRecoveryVisuals(THREE,scene,groundHeight);
 // Inside onEvent the legacy primitives are muted while the engine is active.
@@ -1100,7 +1103,15 @@ function onSnapshot(m) {
 
   // Reconcile local prediction with the authoritative position.
   const y = m.y;
+  const previousRegion = S.you?.region;
   S.you = y;
+  // Enter the gallery facing inward instead of filling the screen with the return rift.
+  if (y.region === 'phase_annex' && previousRegion && previousRegion !== y.region) {
+    cam.yaw = Math.PI - .68;
+    cam.pitch = .18;
+    cam.want = 6.7;
+    cam.dist = Math.min(cam.dist, 6.7);
+  }
   if (Number.isFinite(y.wc)) world.severancePocket?.timeOfDay.setLive(y.wc / 10000);
   if(Number.isSafeInteger(y.comp))S.compId=y.comp;
   S.followId=y.follow||0;
@@ -1601,6 +1612,15 @@ function onEvent(e) {
       ui.appearanceApplied(e.appearance);break;
     case 'appearance_rejected':
       ui.appearanceRejected(e.reason);break;
+    case 'range_shot': {
+      const target = S.ents.get(e.d);
+      if (e.hit && target?.placed) {
+        target.model.trigger?.('hit');
+        if (!motionPreference.matches && quality > 0) fx.burst(target.chest, 0x8bd7d0, Math.min(6, quality * 3), .35);
+      }
+      ui.toast(`Calibration ${e.shots}/${e.total}: ${e.hit ? e.score + ' points' : 'miss'}`, e.hit ? 'gain' : 'warn');
+      break;
+    }
     case 'say':
       if(!ui.showNpcDialogue(e.id,e.m))ui.toast(`${e.n}: “${e.m}”`, 'npc');
       ui.chatLine(e.n, e.m, 'npc');
@@ -1658,7 +1678,7 @@ function pick(x, y, kinds, allowLoot=false) {
 }
 
 function nearestObject() {
-  return nearestInteractable(S.ents,S.myId,S.you,INTERACT_RANGE);
+  return nearestPracticeTarget(S.ents,S.myId,S.you,INTERACT_RANGE) || nearestInteractable(S.ents,S.myId,S.you,INTERACT_RANGE);
 }
 
 function nextEnemy(reverse = false) {
@@ -2113,7 +2133,8 @@ function updatePlates(now) {
     const k = ent.meta.k;
     const d = me ? Math.hypot(ent.pos.x - me.pos.x, ent.pos.z - me.pos.z) : 0;
     const max = k === 'c' ? 22 : k === 'e' ? (ent.meta.el ? 60 : 45) : 60;
-    const hide = !ent.placed || d > (k === 'e' && ent.dead ? 15 : max);
+    const hide = !ent.placed || d > (k === 'e' && ent.dead ? 15 : max)
+      || !annexPlateUnobstructed(me?.pos,ent.pos,k);
     let screen = hide ? null : toScreen(ent.head);
     const row = ent.row || {};
     const lootable=k==='e'&&ent.dead&&!!S.you?.lootable?.some(x=>x.id===ent.id);
@@ -2268,7 +2289,7 @@ function frame(now) {
 
   if(hallPreview){
     if(!hallPreview.root.isConnected||hallPreview.root.closest('[hidden]')||!S.ents.get(S.myId)){hallPreview.preview.destroy();hallPreview=null;}
-    else if(!S.paused)hallPreview.preview.update(now,dt);
+    else hallPreview.preview.update(now,dt,S.paused);
   }
   stepLocal(input.sample(), now, dt);
   updateEntities(dt, time, now);
@@ -2294,7 +2315,7 @@ function frame(now) {
     // Whatever stands between the camera and the player or their target fades.
     viewPoints[0] = me.chest;
     viewPoints[1] = target && target.placed && !target.dead ? target.chest : null;
-    world.update(dt, time, me.pos, { eye: camera.position, points: viewPoints, serverSeconds: Math.max(0,(now+(S.timeOffset??-now)-INTERP_MS)/1000) });
+    world.update(dt, time, me.pos, { eye: camera.position, points: viewPoints, worldClock: S.you?.wc ?? null, serverSeconds: Math.max(0,(now+(S.timeOffset??-now)-INTERP_MS)/1000) });
   }
   if (target && target.placed && !(target.meta.k === 'e' && target.dead)) {
     ring.visible = true;
@@ -2419,6 +2440,8 @@ window.__attune = {
     const ent = S.ents.get(id);
     return ent ? toScreen(ent.chest) : null;
   },
+  /** Reset only the opt-in profiler window; session-wide diagnostics remain intact. */
+  beginRenderWindow() { return renderProbe.beginWindow(); },
   /** Stop or resume drawing (the game keeps running). Lets a capture script render one client at a time. */
   pause(on) {
     S.paused = !!on;
