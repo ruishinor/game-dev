@@ -1,7 +1,7 @@
 {
  "file": "client/assets/halo_construct.glb",
- "bytes": 2322040,
- "inputBytes": 22783120,
+ "bytes": 2322028,
+ "inputBytes": 22783064,
  "triangles": 98050,
  "meshes": 10,
  "materials": [
@@ -18,7 +18,7 @@
     1024,
     1024
    ],
-   "bytes": 159842
+   "bytes": 159822
   },
   {
    "name": "body_orm",
@@ -27,7 +27,7 @@
     1024,
     1024
    ],
-   "bytes": 180976
+   "bytes": 180978
   },
   {
    "name": "body_normal",
@@ -54,7 +54,7 @@
     1024,
     1024
    ],
-   "bytes": 149408
+   "bytes": 149420
   },
   {
    "name": "security_basecolor",
@@ -741,5 +741,5 @@
    "W MESH_PRIMITIVE_GENERATED_TANGENT_SPACE /meshes/9/primitives/0/material Material requires a tangent space but the mesh primitive does not provide it. Runtime-generated tangent space may be non-portable across implementations."
   ]
  },
- "sha256": "cabb092663369292052acc9aff22480323b53dbf7546c098d86090679aaa2c6a"
+ "sha256": "519b2a02dbc0aed464d66a1a1802d0db42e57aea89667480971db1eed90a4c75"
 }
